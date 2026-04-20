@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import cv2
 
@@ -27,6 +28,25 @@ class PipelineConfig:
     color_ratio_thres: float = 0.4
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _resolve_project_path(value: str) -> str:
+    """Resolve path with project root as fallback."""
+    path = Path(value)
+    if path.is_absolute() or path.exists():
+        return str(path)
+    return str(PROJECT_ROOT / value)
+
+
+def _normalize_video_source(video_source: str | int) -> str | int:
+    if isinstance(video_source, int):
+        return video_source
+    if isinstance(video_source, str) and video_source.isdigit():
+        return int(video_source)
+    return _resolve_project_path(str(video_source))
+
+
 def _draw_track(frame, track) -> None:
     x1, y1, x2, y2 = [int(v) for v in track.bbox]
     color = (0, 255, 0)
@@ -44,15 +64,18 @@ def _draw_track(frame, track) -> None:
 
 
 def run_pipeline(cfg: PipelineConfig) -> None:
-    detector = YOLODetector(model_path=cfg.model_path, conf=cfg.conf_thres, iou=cfg.iou_thres)
+    model_path = _resolve_project_path(cfg.model_path)
+    video_source = _normalize_video_source(cfg.video_source)
+
+    detector = YOLODetector(model_path=model_path, conf=cfg.conf_thres, iou=cfg.iou_thres)
     tracker = MultiObjectTracker(
         max_coast_frames=cfg.max_coast_frames,
         min_confirmed_hits=cfg.min_confirmed_hits,
     )
 
-    cap = cv2.VideoCapture(cfg.video_source)
+    cap = cv2.VideoCapture(video_source)
     if not cap.isOpened():
-        raise RuntimeError(f"Cannot open video source: {cfg.video_source}")
+        raise RuntimeError(f"Cannot open video source: {video_source}")
 
     while True:
         ok, frame = cap.read()

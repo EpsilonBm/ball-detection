@@ -18,8 +18,8 @@
 
 **现有资源**：
 
-- 测试视频test0.mp4（多个固定绿球，相机运动）、test1.mp4（单个运动黄球，相机运动）
-- 已标注绿球数据集
+- 测试视频 `datasets/test0.mp4`（多个固定绿球，相机运动）、`datasets/test1.mp4`（单个运动黄球，相机运动）
+- 已标注绿球数据集：`datasets/yolo_train_set/`
 
 ## 任务分析
 
@@ -54,15 +54,14 @@ mot_tracker/
 ├── core/
 │   ├── color_filter.py
 │   ├── data_assoc.py
+│   ├── train_yolo.py
 │   ├── types.py
 │   └── yolo_infer.py
-├── filter/
-│   └── ukf_wrapper.py
 ├── tracker/
 │   ├── multi_tracker.py
 │   └── track.py
 └── main.py
-run.py
+main.py
 requirements.txt
 docs/YOLO26部署与项目接入.md
 ```
@@ -84,6 +83,12 @@ docs/YOLO26部署与项目接入.md
 ## YOLO26 部署与接入
 
 详见：`docs/YOLO26部署与项目接入.md`
+
+## 运行与训练入口
+
+- 跟踪入口（统一）：`main.py`（默认视频 `datasets/test0.mp4`）
+- YOLO 训练入口：`mot_tracker/core/train_yolo.py`
+- 数据集配置：`datasets/yolo_train_set/data.yaml`（当前类别：`ballon`）
 
 ## 参考文献
 

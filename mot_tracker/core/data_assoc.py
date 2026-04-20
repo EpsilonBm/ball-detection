@@ -39,7 +39,7 @@ def mahalanobis_squared(z: np.ndarray, z_hat: np.ndarray, innovation_cov: np.nda
         inv_cov = np.linalg.inv(innovation_cov)
     except np.linalg.LinAlgError:
         inv_cov = np.linalg.pinv(innovation_cov)
-    value = float(d.T @ inv_cov @ d)
+    value = float((d.T @ inv_cov @ d).squeeze())
     return max(0.0, value)
 
 

@@ -15,3 +15,8 @@ outputs/
 docs/
 .vscode/
 .idea/
+
+datasets/*
+!datasets/yolo_train_set/
+datasets/yolo_train_set/*
+!datasets/yolo_train_set/data.yaml
