@@ -20,7 +20,8 @@ MODEL_PATH = PROJECT_ROOT / "runs" / "train" / "ballon_1280x720_gpu" / "weights"
 SHOW_WINDOW = True
 WINDOW_NAME = "Ball Detection & Tracking"
 SAVE_VIDEO = False
-OUTPUT_VIDEO_PATH = PROJECT_ROOT / "runs" / "track" / "track_result.mp4"
+OUTPUT_VIDEO_PATH_ALL_TRACKS = PROJECT_ROOT / "runs" / "track" / "track_all_alive.mp4"
+OUTPUT_VIDEO_PATH_MATCHED_TRACKS = PROJECT_ROOT / "runs" / "track" / "track_matched_only.mp4"
 
 # 检测参数
 CONF_THRESHOLD = 0.25
@@ -32,6 +33,15 @@ MAX_DET = 100
 # 跟踪参数
 MAX_COAST_FRAMES = 10
 MIN_CONFIRM_HITS = 3
+ENABLE_CASCADE_ASSOCIATION = True
+ENABLE_DUPLICATE_SUPPRESSION = True
+SUPPRESS_DUPLICATES_PRE_ASSOCIATION = True
+DUPLICATE_IOU_THRESHOLD = 0.75
+DUPLICATE_CENTER_DIST_RATIO = 0.45
+MIN_BIRTH_CONFIDENCE = 0.35
+BIRTH_BLOCK_IOU_THRESHOLD = 0.2
+BIRTH_BLOCK_CENTER_DIST_RATIO = 0.6
+BIRTH_BLOCK_MAX_TIME_SINCE_UPDATE = 2
 W_MAHALANOBIS = 0.4
 W_IOU = 0.6
 MAHALANOBIS_GATE = 9.48
@@ -65,6 +75,15 @@ def build_tracker() -> MultiObjectTracker:
 	tracker_cfg = TrackerConfig(
 		max_coast_frames=MAX_COAST_FRAMES,
 		min_confirm_hits=MIN_CONFIRM_HITS,
+		enable_cascade_association=ENABLE_CASCADE_ASSOCIATION,
+		enable_duplicate_suppression=ENABLE_DUPLICATE_SUPPRESSION,
+		suppress_duplicates_pre_association=SUPPRESS_DUPLICATES_PRE_ASSOCIATION,
+		duplicate_iou_threshold=DUPLICATE_IOU_THRESHOLD,
+		duplicate_center_dist_ratio=DUPLICATE_CENTER_DIST_RATIO,
+		min_birth_confidence=MIN_BIRTH_CONFIDENCE,
+		birth_block_iou_threshold=BIRTH_BLOCK_IOU_THRESHOLD,
+		birth_block_center_dist_ratio=BIRTH_BLOCK_CENTER_DIST_RATIO,
+		birth_block_max_time_since_update=BIRTH_BLOCK_MAX_TIME_SINCE_UPDATE,
 		association=AssociationConfig(
 			w_mahalanobis=W_MAHALANOBIS,
 			w_iou=W_IOU,
@@ -81,10 +100,10 @@ def build_tracker() -> MultiObjectTracker:
 	return MultiObjectTracker(tracker_cfg)
 
 
-def _build_video_writer(width: int, height: int, fps: float) -> cv2.VideoWriter:
-	OUTPUT_VIDEO_PATH.parent.mkdir(parents=True, exist_ok=True)
+def _build_video_writer(output_path: Path, width: int, height: int, fps: float) -> cv2.VideoWriter:
+	output_path.parent.mkdir(parents=True, exist_ok=True)
 	fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-	return cv2.VideoWriter(str(OUTPUT_VIDEO_PATH), fourcc, fps, (width, height))
+	return cv2.VideoWriter(str(output_path), fourcc, fps, (width, height))
 
 
 def main() -> None:
@@ -108,7 +127,16 @@ def main() -> None:
 	frame_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
 	frame_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
-	writer = _build_video_writer(frame_w, frame_h, fps) if SAVE_VIDEO else None
+	writer_all = (
+		_build_video_writer(OUTPUT_VIDEO_PATH_ALL_TRACKS, frame_w, frame_h, fps)
+		if SAVE_VIDEO
+		else None
+	)
+	writer_matched = (
+		_build_video_writer(OUTPUT_VIDEO_PATH_MATCHED_TRACKS, frame_w, frame_h, fps)
+		if SAVE_VIDEO
+		else None
+	)
 
 	frame_idx = 0
 	while True:
@@ -117,12 +145,24 @@ def main() -> None:
 			break
 
 		detections = detector.detect(frame)
-		track_states = tracker.update(detections=detections, dt=dt)
+		matched_track_states = tracker.update(detections=detections, dt=dt)
+		alive_track_states = tracker.get_alive_track_states(only_confirmed=False)
 
-		vis = draw_tracking_overlay(frame, track_states=track_states, detections=detections)
+		vis_matched = draw_tracking_overlay(frame, track_states=matched_track_states, detections=detections)
+		vis_all = draw_tracking_overlay(frame, track_states=alive_track_states, detections=detections)
 		cv2.putText(
-			vis,
-			f"frame={frame_idx} det={len(detections)} tracks={len(track_states)}",
+			vis_matched,
+			f"frame={frame_idx} det={len(detections)} matched={len(matched_track_states)} alive={len(alive_track_states)}",
+			(12, 28),
+			cv2.FONT_HERSHEY_SIMPLEX,
+			0.8,
+			(30, 220, 220),
+			2,
+			cv2.LINE_AA,
+		)
+		cv2.putText(
+			vis_all,
+			f"frame={frame_idx} det={len(detections)} matched={len(matched_track_states)} alive={len(alive_track_states)}",
 			(12, 28),
 			cv2.FONT_HERSHEY_SIMPLEX,
 			0.8,
@@ -132,19 +172,23 @@ def main() -> None:
 		)
 
 		if SHOW_WINDOW:
-			cv2.imshow(WINDOW_NAME, vis)
+			cv2.imshow(WINDOW_NAME, vis_matched)
 			key = cv2.waitKey(1) & 0xFF
 			if key in (27, ord("q")):
 				break
 
-		if writer is not None:
-			writer.write(vis)
+		if writer_all is not None:
+			writer_all.write(vis_all)
+		if writer_matched is not None:
+			writer_matched.write(vis_matched)
 
 		frame_idx += 1
 
 	cap.release()
-	if writer is not None:
-		writer.release()
+	if writer_all is not None:
+		writer_all.release()
+	if writer_matched is not None:
+		writer_matched.release()
 	if SHOW_WINDOW:
 		cv2.destroyAllWindows()
 

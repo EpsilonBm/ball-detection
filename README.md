@@ -1,22 +1,5 @@
 # Ball-Detection：智能感知与信息融合期末作业
 
-- [Ball-Detection：智能感知与信息融合期末作业](#ball-detection智能感知与信息融合期末作业)
-  - [任务描述](#任务描述)
-  - [任务分析](#任务分析)
-  - [管线搭建 v0.1](#管线搭建-v01)
-    - [代码框架](#代码框架)
-    - [启动与可视化：`app.py`](#启动与可视化apppy)
-    - [检测：`src/detection.py`](#检测srcdetectionpy)
-    - [预测：`src/kalman_filter.py`](#预测srckalman_filterpy)
-- [\\end{bmatrix}](#endbmatrix)
-    - [关联：`src/data_association.py`](#关联srcdata_associationpy)
-    - [轨迹：`src/track.py` + `src/tracker.py`](#轨迹srctrackpy--srctrackerpy)
-  - [推荐阅读顺序（便于消化代码）](#推荐阅读顺序便于消化代码)
-  - [运行说明](#运行说明)
-  - [参考文献](#参考文献)
-
----
-
 ## 任务描述
 
 本质要求是一个**多目标视觉跟踪任务**。在一个三维空间中有多个特定颜色的圆形球做不规则的运动，经过位置和航向角不固定的相机映射成二维视频作为跟踪模型的输入（仅有二维数据）。需要构建一个跟踪模型，要求能够：
@@ -86,7 +69,7 @@ ref:[Tracking by Detection Overview](https://miguel-mendez-ai.com/2023/11/08/tra
 根据这些调查，我确定的方案如下：
 
 - 检测：可以使用yolo或者自己搭建的CNN或Transformer等等目标检测模型。我首先决定使用yolo模型加上数据集训练。
-- 预测：可以使用卡尔曼滤波或者在其基础上发展的其他类型的滤波器。我尝试使用UKF（Unscented Kalman Filter，五级卡尔曼滤波）。
+- 预测：可以使用卡尔曼滤波或者在其基础上发展的其他类型的滤波器。我尝试使用UKF（Unscented Kalman Filter，无迹卡尔曼滤波）。
 - 数据关联：可以使用匈牙利方法。需要注意的是，在这个案例中的多目标识别里，每一个目标的外观特征都是一样的，因此类似DeepSORT那样的方案就行不通了，即匈牙利方法中的外观代价不能使用（或者说仍然可以使用，加上无妨，只不过很接近零而已）
 - traker生命周期：首先采用“试用期”+“超时帧”的方式。
 
