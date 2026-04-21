@@ -1,6 +1,5 @@
-"""Train YOLO on local dataset: datasets/yolo_train_set.
-
-直接修改下方“可编辑配置”即可运行，无需命令行参数。
+"""
+Train YOLO on local dataset: datasets/yolo_train_set.
 """
 
 from __future__ import annotations
