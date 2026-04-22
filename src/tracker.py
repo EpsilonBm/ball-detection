@@ -3,24 +3,24 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from .data_association import AssociationConfig, associate_detections_to_tracks
+from .data_association import AssociationConfig, associate_detections_to_tracks, euclidean_second_match
 from .tools import Detection, TrackState, bbox_center, bbox_iou
 from .track import Track, TrackHyperParams
 
 
 @dataclass(slots=True)
 class TrackerConfig:
-	max_coast_frames: int = 30
+	max_coast_frames: int = 10
 	min_confirm_hits: int = 2
 	enable_cascade_association: bool = True
 	enable_duplicate_suppression: bool = True
 	suppress_duplicates_pre_association: bool = True
 	duplicate_iou_threshold: float = 0.75
 	duplicate_center_dist_ratio: float = 0.45
-	min_birth_confidence: float = 0.35
+	min_birth_confidence: float = 0.45
 	birth_block_iou_threshold: float = 0.2
 	birth_block_center_dist_ratio: float = 0.6
-	birth_block_max_time_since_update: int = 2
+	birth_block_max_time_since_update: int = 5
 	association: AssociationConfig = field(default_factory=AssociationConfig)
 	track_hyper: TrackHyperParams = field(default_factory=TrackHyperParams)
 
@@ -57,6 +57,18 @@ class MultiObjectTracker:
 			)
 
 		matched_track_ids = {self.tracks[trk_idx].track_id for trk_idx, _ in matches}
+
+		# 2.5) 欧氏距离二次匹配：捞回一次匹配中因协方差过小而漏掉的配对
+		if unmatched_dets and _unmatched_tracks:
+			m2, unmatched_dets, _unmatched_tracks = euclidean_second_match(
+				tracks=self.tracks,
+				unmatched_track_indices=_unmatched_tracks,
+				detections=detections,
+				unmatched_det_indices=unmatched_dets,
+				gate_ratio=self.config.association.second_match_euclidean_gate,
+			)
+			matches.extend(m2)
+			matched_track_ids.update(self.tracks[ti].track_id for ti, _ in m2)
 
 		# 3) 更新已匹配
 		for trk_idx, det_idx in matches:

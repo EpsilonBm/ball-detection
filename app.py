@@ -14,21 +14,22 @@ from src.tracker import MultiObjectTracker, TrackerConfig
 # 运行配置
 PROJECT_ROOT = Path(__file__).resolve().parent
 
-VIDEO_PATH = PROJECT_ROOT / "datasets" / "test0.mp4"
+VIDEO_PATH = PROJECT_ROOT / "datasets" / "test1.mp4"
 MODEL_PATH = PROJECT_ROOT / "runs" / "train" / "ballon_1280x720_gpu" / "weights" / "best.pt"
 
 SHOW_WINDOW = True
 WINDOW_NAME = "Ball Detection & Tracking"
-SAVE_VIDEO = False
-OUTPUT_VIDEO_PATH_ALL_TRACKS = PROJECT_ROOT / "runs" / "track" / "track_all_alive.mp4"
-OUTPUT_VIDEO_PATH_MATCHED_TRACKS = PROJECT_ROOT / "runs" / "track" / "track_matched_only.mp4"
+SAVE_VIDEO = True
+TRACK_OUTPUT_ROOT = PROJECT_ROOT / "runs" / "track"
+OUTPUT_FILENAME_ALL_TRACKS = "track_all_alive.mp4"
+OUTPUT_FILENAME_MATCHED_TRACKS = "track_matched_only.mp4"
 
 # 检测参数
 CONF_THRESHOLD = 0.25
 IOU_THRESHOLD = 0.5
 IMG_SIZE = 1280
 DEVICE = "0"
-MAX_DET = 100
+MAX_DET = 10
 
 # 跟踪参数
 MAX_COAST_FRAMES = 10
@@ -41,16 +42,18 @@ DUPLICATE_CENTER_DIST_RATIO = 0.45
 MIN_BIRTH_CONFIDENCE = 0.35
 BIRTH_BLOCK_IOU_THRESHOLD = 0.2
 BIRTH_BLOCK_CENTER_DIST_RATIO = 0.6
-BIRTH_BLOCK_MAX_TIME_SINCE_UPDATE = 2
-W_MAHALANOBIS = 0.4
-W_IOU = 0.6
-MAHALANOBIS_GATE = 9.48
+BIRTH_BLOCK_MAX_TIME_SINCE_UPDATE = 5
+MAHALANOBIS_GATE = 9.49
+SECOND_MATCH_EUCLIDEAN_GATE = 1.5
 
-# UKF参数
-PROCESS_NOISE_SIGMA = 6
-INITIAL_POSITION_VAR = 50.0
-INITIAL_VELOCITY_VAR = 100.0
-MEASUREMENT_VAR = 20.0
+# KF参数（8维: [u,v,w,h,du,dv,dw,dh]）
+PROCESS_NOISE_SIGMA = 30.0
+INITIAL_POSITION_VAR = 100.0
+INITIAL_SIZE_VAR = 100.0
+INITIAL_VELOCITY_VAR = 200.0
+INITIAL_SIZE_VELOCITY_VAR = 200.0
+MEASUREMENT_VAR = 4.0
+MEASUREMENT_VAR_SIZE = 8.0
 SIZE_MOMENTUM = 0.9
 
 
@@ -85,15 +88,17 @@ def build_tracker() -> MultiObjectTracker:
 		birth_block_center_dist_ratio=BIRTH_BLOCK_CENTER_DIST_RATIO,
 		birth_block_max_time_since_update=BIRTH_BLOCK_MAX_TIME_SINCE_UPDATE,
 		association=AssociationConfig(
-			w_mahalanobis=W_MAHALANOBIS,
-			w_iou=W_IOU,
 			mahalanobis_gate=MAHALANOBIS_GATE,
+			second_match_euclidean_gate=SECOND_MATCH_EUCLIDEAN_GATE,
 		),
 		track_hyper=TrackHyperParams(
 			process_noise_sigma=PROCESS_NOISE_SIGMA,
 			initial_position_var=INITIAL_POSITION_VAR,
+			initial_size_var=INITIAL_SIZE_VAR,
 			initial_velocity_var=INITIAL_VELOCITY_VAR,
+			initial_size_velocity_var=INITIAL_SIZE_VELOCITY_VAR,
 			measurement_var=MEASUREMENT_VAR,
+			measurement_var_size=MEASUREMENT_VAR_SIZE,
 			size_momentum=SIZE_MOMENTUM,
 		),
 	)
@@ -104,6 +109,26 @@ def _build_video_writer(output_path: Path, width: int, height: int, fps: float) 
 	output_path.parent.mkdir(parents=True, exist_ok=True)
 	fourcc = cv2.VideoWriter_fourcc(*"mp4v")
 	return cv2.VideoWriter(str(output_path), fourcc, fps, (width, height))
+
+
+def _next_test_output_dir(root_dir: Path) -> Path:
+	"""返回下一个不覆盖的输出目录: test_x（x=当前最大+1）。"""
+	root_dir.mkdir(parents=True, exist_ok=True)
+
+	max_index = 0
+	for child in root_dir.iterdir():
+		if not child.is_dir():
+			continue
+		name = child.name
+		if not name.startswith("test_"):
+			continue
+		suffix = name[5:]
+		if suffix.isdigit():
+			max_index = max(max_index, int(suffix))
+
+	next_dir = root_dir / f"test_{max_index + 1}"
+	next_dir.mkdir(parents=True, exist_ok=False)
+	return next_dir
 
 
 def main() -> None:
@@ -127,16 +152,16 @@ def main() -> None:
 	frame_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
 	frame_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
-	writer_all = (
-		_build_video_writer(OUTPUT_VIDEO_PATH_ALL_TRACKS, frame_w, frame_h, fps)
-		if SAVE_VIDEO
-		else None
-	)
-	writer_matched = (
-		_build_video_writer(OUTPUT_VIDEO_PATH_MATCHED_TRACKS, frame_w, frame_h, fps)
-		if SAVE_VIDEO
-		else None
-	)
+	writer_all = None
+	writer_matched = None
+	if SAVE_VIDEO:
+		output_dir = _next_test_output_dir(TRACK_OUTPUT_ROOT)
+		output_all_path = output_dir / OUTPUT_FILENAME_ALL_TRACKS
+		output_matched_path = output_dir / OUTPUT_FILENAME_MATCHED_TRACKS
+		writer_all = _build_video_writer(output_all_path, frame_w, frame_h, fps)
+		writer_matched = _build_video_writer(output_matched_path, frame_w, frame_h, fps)
+		print(f"[SAVE] all-alive video -> {output_all_path}")
+		print(f"[SAVE] matched-only video -> {output_matched_path}")
 
 	frame_idx = 0
 	while True:
