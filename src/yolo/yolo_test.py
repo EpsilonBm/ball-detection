@@ -10,9 +10,9 @@ from ultralytics import YOLO
 
 
 # 参数调整
-MODEL_PATH = Path(r"D:\Code\VsCode\Python\ball-detection\runs\train\ballon_1280x720_gpu\weights\best.pt")
+MODEL_PATH = Path(r"D:\Code\VsCode\Python\ball-detection\runs\train\yolo26s_ballon\weights\best.pt")
 SOURCE_PATH = Path(r"D:\Code\VsCode\Python\ball-detection\datasets\test1.mp4")
-MODEL_NAME_FOR_OUTPUT = "yolo26n"
+MODEL_NAME_FOR_OUTPUT = "yolo26s"
 SHOW = True
 SAVE = True
 CONF = 0.25

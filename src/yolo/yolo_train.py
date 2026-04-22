@@ -12,17 +12,19 @@ from ultralytics import YOLO
 import yaml
 
 # 配置
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-MODEL = "yolo26n.pt"
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+MODEL = "yolo26s.pt"
 DATA_YAML = "datasets/yolo_train_set/data.yaml"
 EPOCHS = 100
-IMGSZ = (720, 1280)  # (height, width)
-BATCH = 8
+# IMGSZ = (720, 1280)  # (height, width)
+IMGSZ = 960
+# BATCH = 8
+BATCH = -1
 DEVICE = "0"
 
 # 输出
 PROJECT = "runs/train"
-RUN_NAME = "ballon_1280x720_gpu"
+RUN_NAME = "yolo26s_ballon"
 
 
 def resolve_path(value: str) -> Path:
@@ -121,6 +123,7 @@ def main() -> None:
         device=DEVICE,
         project=str(project_path),
         name=RUN_NAME,
+        # cache="ram",
     )
 
 

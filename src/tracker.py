@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 from __future__ import annotations
 
 import math
@@ -12,6 +13,7 @@ from .track import Track, TrackHyperParams
 class TrackerConfig:
 	max_coast_frames: int = 10
 	min_confirm_hits: int = 2
+	high_conf_threshold: float = 0.5
 	enable_cascade_association: bool = True
 	enable_duplicate_suppression: bool = True
 	suppress_duplicates_pre_association: bool = True
@@ -35,47 +37,78 @@ class MultiObjectTracker:
 		self._next_track_id = 1
 
 	def update(self, detections: list[Detection], dt: float) -> list[TrackState]:
-		"""执行单帧跟踪更新，并返回“本帧匹配成功”的轨迹快照。"""
+		"""Execute per-frame tracking update, return matched track snapshots."""
 		dt = max(float(dt), 1e-3)
 
 		# 1) 预测
 		for trk in self.tracks:
 			trk.predict(dt)
 
-		# 1.5) 关联前先去重，避免多个重复轨迹参与同一帧关联
+		# 1.5) 关联前先去重
 		if self.config.enable_duplicate_suppression and self.config.suppress_duplicates_pre_association:
 			self._suppress_duplicate_tracks()
 
-		# 2) 关联
+		# 1.8) ByteTrack 式分组：高置信度 / 低置信度
+		high_conf_threshold = self.config.high_conf_threshold
+		high_dets: list[Detection] = []
+		high_det_map: list[int] = []
+		low_dets: list[Detection] = []
+		low_det_map: list[int] = []
+		for i, det in enumerate(detections):
+			if det.confidence >= high_conf_threshold:
+				high_det_map.append(i)
+				high_dets.append(det)
+			else:
+				low_det_map.append(i)
+				low_dets.append(det)
+
+		# 2) 一次关联：高置信度检测 vs 所有轨迹
 		if self.config.enable_cascade_association:
-			matches, unmatched_dets, _unmatched_tracks = self._cascade_association(detections)
+			matches_local, unmatched_high_local, unmatched_tracks = self._cascade_association(high_dets)
 		else:
-			matches, unmatched_dets, _unmatched_tracks = associate_detections_to_tracks(
+			matches_local, unmatched_high_local, unmatched_tracks = associate_detections_to_tracks(
 				tracks=self.tracks,
-				detections=detections,
+				detections=high_dets,
 				config=self.config.association,
 			)
 
-		matched_track_ids = {self.tracks[trk_idx].track_id for trk_idx, _ in matches}
+		# 映射回全局 detection 索引
+		matches: list[tuple[int, int]] = [(ti, high_det_map[di]) for ti, di in matches_local]
+		unmatched_high_global = [high_det_map[di] for di in unmatched_high_local]
 
-		# 2.5) 欧氏距离二次匹配：捞回一次匹配中因协方差过小而漏掉的配对
-		if unmatched_dets and _unmatched_tracks:
-			m2, unmatched_dets, _unmatched_tracks = euclidean_second_match(
+		matched_track_ids = {self.tracks[ti].track_id for ti, _ in matches}
+
+		# 2.5) 欧氏距离二次匹配：高置信度剩余
+		if unmatched_high_global and unmatched_tracks:
+			m2, unmatched_high_global, unmatched_tracks = euclidean_second_match(
 				tracks=self.tracks,
-				unmatched_track_indices=_unmatched_tracks,
+				unmatched_track_indices=unmatched_tracks,
 				detections=detections,
-				unmatched_det_indices=unmatched_dets,
+				unmatched_det_indices=unmatched_high_global,
 				gate_ratio=self.config.association.second_match_euclidean_gate,
 			)
 			matches.extend(m2)
 			matched_track_ids.update(self.tracks[ti].track_id for ti, _ in m2)
 
+		# 2.8) ByteTrack 三次匹配：低置信度检测 vs 仍未匹配的轨迹
+		if low_dets and unmatched_tracks:
+			low_global = [low_det_map[i] for i in range(len(low_dets))]
+			m3, _remaining_low, unmatched_tracks = euclidean_second_match(
+				tracks=self.tracks,
+				unmatched_track_indices=unmatched_tracks,
+				detections=detections,
+				unmatched_det_indices=low_global,
+				gate_ratio=self.config.association.second_match_euclidean_gate,
+			)
+			matches.extend(m3)
+			matched_track_ids.update(self.tracks[ti].track_id for ti, _ in m3)
+
 		# 3) 更新已匹配
 		for trk_idx, det_idx in matches:
 			self.tracks[trk_idx].update(detections[det_idx])
 
-		# 4) 为未匹配检测创建新轨迹（带出生门控，避免重复ID）
-		for det_idx in unmatched_dets:
+		# 4) 仅高置信度未匹配检测可创建新轨迹
+		for det_idx in unmatched_high_global:
 			det = detections[det_idx]
 			if self._should_spawn_track(det):
 				self._create_track(det)
@@ -83,7 +116,7 @@ class MultiObjectTracker:
 		# 5) 删除超时轨迹
 		self.tracks = [t for t in self.tracks if not t.is_dead(self.config.max_coast_frames)]
 
-		# 6) 去除重复轨迹（高重叠）
+		# 6) 去除重复轨迹
 		if self.config.enable_duplicate_suppression:
 			self._suppress_duplicate_tracks()
 
@@ -98,7 +131,7 @@ class MultiObjectTracker:
 		for trk in self.tracks:
 			if only_confirmed:
 				is_confirmed = trk.hits >= self.config.min_confirm_hits
-				# 允许刚更新的新轨迹提前可见，避免“首帧看不到框”。
+				# 允许刚更新的新轨迹提前可见，避免"首帧看不到框"。
 				if not is_confirmed and trk.time_since_update > 0:
 					continue
 			snapshots.append(trk.snapshot())
@@ -225,7 +258,7 @@ class MultiObjectTracker:
 			return False
 
 		for trk in self.tracks:
-			# 仅用“近期活跃”的轨迹阻挡出生，避免陈旧轨迹长期压制新目标
+			# 仅用"近期活跃"的轨迹阻挡出生，避免陈旧轨迹长期压制新目标
 			if trk.time_since_update > int(self.config.birth_block_max_time_since_update):
 				continue
 
