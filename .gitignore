@@ -7,7 +7,6 @@ __pycache__/
 venv/
 env/
 
-runs/
 outputs/
 *.pt
 *.onnx

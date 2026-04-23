@@ -1,0 +1,10 @@
+=== Tracking Statistics ===
+Video:                test1.mp4
+Total frames:         490
+Total detections:     276
+Total matched:        250
+Match rate:           90.6%
+Avg center error:     0.72 px
+Track losses:         7
+Avg frame time:       29.7 ms
+Avg FPS:              33.7
